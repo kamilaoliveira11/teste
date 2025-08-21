@@ -1,0 +1,467 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Plus, Minus, Package, AlertTriangle, Search, Calendar, TrendingUp, TrendingDown, User, Users, BarChart3, Download, Upload, Moon, Sun, Edit, Trash2, Eye, Filter, X, Save, FileText, PieChart, Settings, Zap, CheckCircle } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart as RechartsPieChart, Cell, LineChart, Line } from 'recharts';
+
+const ControleEstoque = () => {
+  const [materiais, setMateriais] = useState([]);
+  const [historico, setHistorico] = useState([]);
+  const [busca, setBusca] = useState('');
+  const [aba, setAba] = useState('dashboard');
+  const [modoEscuro, setModoEscuro] = useState(false);
+  const [materialEditando, setMaterialEditando] = useState(null);
+  const [modalConfirmacao, setModalConfirmacao] = useState({ ativo: false, materialId: null });
+  const [filtros, setFiltros] = useState({
+    categoria: '',
+    dataInicio: '',
+    dataFim: '',
+    responsavel: '',
+    tipo: ''
+  });
+  const fileInputRef = useRef(null);
+
+  const [novoMaterial, setNovoMaterial] = useState({
+    nome: '',
+    categoria: '',
+    quantidade: 0,
+    estoqueMinimo: 5,
+    codigo: ''
+  });
+
+  const [movimentacao, setMovimentacao] = useState({
+    materialId: '',
+    tipo: 'entrada',
+    quantidade: 0,
+    observacao: '',
+    responsavel: ''
+  });
+
+  const categorias = [
+    'Papel e Cadernos',
+    'Canetas e Lápis',
+    'Material de Arte',
+    'Material de Escritório',
+    'Livros e Apostilas',
+    'Eletrônicos',
+    'Outros'
+  ];
+
+  const cores = ['#8884d8', '#82ca9d', '#ffc658', '#ff7c7c', '#8dd1e1', '#d084d0', '#ffb347'];
+
+  // Carregar dados e configurações
+  useEffect(() => {
+    const materiaisArmazenados = localStorage.getItem('materiaisEscolares');
+    const historicoArmazenado = localStorage.getItem('historicoMovimentacao');
+    const modoEscuroArmazenado = localStorage.getItem('modoEscuro');
+    
+    if (materiaisArmazenados) setMateriais(JSON.parse(materiaisArmazenados));
+    if (historicoArmazenado) setHistorico(JSON.parse(historicoArmazenado));
+    if (modoEscuroArmazenado) setModoEscuro(JSON.parse(modoEscuroArmazenado));
+  }, []);
+
+  // Salvar dados automaticamente
+  useEffect(() => {
+    localStorage.setItem('materiaisEscolares', JSON.stringify(materiais));
+  }, [materiais]);
+
+  useEffect(() => {
+    localStorage.setItem('historicoMovimentacao', JSON.stringify(historico));
+  }, [historico]);
+
+  useEffect(() => {
+    localStorage.setItem('modoEscuro', JSON.stringify(modoEscuro));
+  }, [modoEscuro]);
+
+  // Atalhos de teclado
+  useEffect(() => {
+    const handleKeyPress = (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        switch (e.key) {
+          case 'd':
+            e.preventDefault();
+            setAba('dashboard');
+            break;
+          case 'e':
+            e.preventDefault();
+            setAba('estoque');
+            break;
+          case 'm':
+            e.preventDefault();
+            setAba('movimentacao');
+            break;
+          case 's':
+            e.preventDefault();
+            exportarDados();
+            break;
+          case 'l':
+            e.preventDefault();
+            setModoEscuro(!modoEscuro);
+            break;
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyPress);
+    return () => window.removeEventListener('keydown', handleKeyPress);
+  }, [modoEscuro]);
+
+  const gerarCodigo = () => {
+    return 'MAT' + Date.now().toString().slice(-6);
+  };
+
+  const adicionarMaterial = () => {
+    if (!novoMaterial.nome || !novoMaterial.categoria) return;
+
+    const material = {
+      id: Date.now(),
+      ...novoMaterial,
+      codigo: novoMaterial.codigo || gerarCodigo(),
+      quantidade: parseInt(novoMaterial.quantidade),
+      estoqueMinimo: parseInt(novoMaterial.estoqueMinimo),
+      dataAtualizacao: new Date().toISOString(),
+      dataCriacao: new Date().toISOString()
+    };
+
+    setMateriais([...materiais, material]);
+    
+    const registro = {
+      id: Date.now(),
+      materialId: material.id,
+      materialNome: material.nome,
+      tipo: 'estoque_inicial',
+      quantidade: material.quantidade,
+      quantidadeAnterior: 0,
+      quantidadeAtual: material.quantidade,
+      observacao: 'Cadastro inicial do material',
+      responsavel: 'Sistema',
+      data: new Date().toISOString()
+    };
+    setHistorico([...historico, registro]);
+
+    setNovoMaterial({ nome: '', categoria: '', quantidade: 0, estoqueMinimo: 5, codigo: '' });
+  };
+
+  const editarMaterial = (material) => {
+    setMaterialEditando(material);
+  };
+
+  const salvarEdicao = () => {
+    const materiaisAtualizados = materiais.map(m => 
+      m.id === materialEditando.id ? { ...materialEditando, dataAtualizacao: new Date().toISOString() } : m
+    );
+    setMateriais(materiaisAtualizados);
+    setMaterialEditando(null);
+  };
+
+  const confirmarDelecao = (materialId) => {
+    setModalConfirmacao({ ativo: true, materialId });
+  };
+
+  const deletarMaterial = () => {
+    const materiaisAtualizados = materiais.filter(m => m.id !== modalConfirmacao.materialId);
+    setMateriais(materiaisAtualizados);
+    setModalConfirmacao({ ativo: false, materialId: null });
+  };
+
+  const realizarMovimentacao = () => {
+    if (!movimentacao.materialId || movimentacao.quantidade <= 0) return;
+
+    const material = materiais.find(m => m.id == movimentacao.materialId);
+    if (!material) return;
+
+    const quantidade = parseInt(movimentacao.quantidade);
+    const quantidadeAnterior = material.quantidade;
+    let novaQuantidade;
+
+    if (movimentacao.tipo === 'entrada') {
+      novaQuantidade = quantidadeAnterior + quantidade;
+    } else {
+      novaQuantidade = Math.max(0, quantidadeAnterior - quantidade);
+    }
+
+    const materiaisAtualizados = materiais.map(m => 
+      m.id == movimentacao.materialId 
+        ? { ...m, quantidade: novaQuantidade, dataAtualizacao: new Date().toISOString() }
+        : m
+    );
+    setMateriais(materiaisAtualizados);
+
+    const registro = {
+      id: Date.now(),
+      materialId: material.id,
+      materialNome: material.nome,
+      materialCodigo: material.codigo,
+      tipo: movimentacao.tipo,
+      quantidade: quantidade,
+      quantidadeAnterior,
+      quantidadeAtual: novaQuantidade,
+      observacao: movimentacao.observacao,
+      responsavel: movimentacao.responsavel || 'Sistema',
+      data: new Date().toISOString()
+    };
+    setHistorico([...historico, registro]);
+
+    setMovimentacao({ materialId: '', tipo: 'entrada', quantidade: 0, observacao: '', responsavel: '' });
+  };
+
+  const exportarDados = () => {
+    const dados = {
+      materiais,
+      historico,
+      dataExportacao: new Date().toISOString(),
+      versao: '2.0'
+    };
+
+    const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `estoque-backup-${new Date().toISOString().split('T')[0]}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportarCSV = () => {
+    const csvContent = [
+      ['Código', 'Nome', 'Categoria', 'Quantidade', 'Estoque Mínimo', 'Status'],
+      ...materiais.map(m => [
+        m.codigo,
+        m.nome,
+        m.categoria,
+        m.quantidade,
+        m.estoqueMinimo,
+        m.quantidade === 0 ? 'Esgotado' : m.quantidade <= m.estoqueMinimo ? 'Estoque Baixo' : 'OK'
+      ])
+    ].map(row => row.join(',')).join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `estoque-${new Date().toISOString().split('T')[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importarDados = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const dados = JSON.parse(e.target.result);
+        if (dados.materiais && dados.historico) {
+          setMateriais(dados.materiais);
+          setHistorico(dados.historico);
+          alert('Dados importados com sucesso!');
+        }
+      } catch (error) {
+        alert('Erro ao importar dados. Verifique o formato do arquivo.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const aplicarFiltros = (lista) => {
+    return lista.filter(item => {
+      const dataItem = new Date(item.data || item.dataAtualizacao);
+      const dataInicio = filtros.dataInicio ? new Date(filtros.dataInicio) : null;
+      const dataFim = filtros.dataFim ? new Date(filtros.dataFim) : null;
+
+      return (
+        (!filtros.categoria || item.categoria === filtros.categoria) &&
+        (!filtros.responsavel || (item.responsavel && item.responsavel.toLowerCase().includes(filtros.responsavel.toLowerCase()))) &&
+        (!filtros.tipo || item.tipo === filtros.tipo) &&
+        (!dataInicio || dataItem >= dataInicio) &&
+        (!dataFim || dataItem <= dataFim)
+      );
+    });
+  };
+
+  const materiaisFiltrados = materiais.filter(material =>
+    (material.nome.toLowerCase().includes(busca.toLowerCase()) ||
+     material.categoria.toLowerCase().includes(busca.toLowerCase()) ||
+     material.codigo.toLowerCase().includes(busca.toLowerCase())) &&
+    (!filtros.categoria || material.categoria === filtros.categoria)
+  );
+
+  const materiaisEstoqueBaixo = materiais.filter(m => m.quantidade <= m.estoqueMinimo && m.quantidade > 0);
+  const materiaisAcabando = materiais.filter(m => m.quantidade <= 2 && m.quantidade > 0);
+  const materiaisEsgotados = materiais.filter(m => m.quantidade === 0);
+
+  const formatarData = (dataISO) => {
+    return new Date(dataISO).toLocaleString('pt-BR');
+  };
+
+  // Dados para gráficos
+  const dadosCategoria = categorias.map(cat => ({
+    categoria: cat,
+    quantidade: materiais.filter(m => m.categoria === cat).reduce((acc, m) => acc + m.quantidade, 0),
+    itens: materiais.filter(m => m.categoria === cat).length
+  })).filter(d => d.itens > 0);
+
+  const dadosMovimentacao = historico
+    .filter(h => h.tipo !== 'estoque_inicial')
+    .reduce((acc, mov) => {
+      const data = mov.data.split('T')[0];
+      const existing = acc.find(item => item.data === data);
+      if (existing) {
+        if (mov.tipo === 'entrada') existing.entradas += mov.quantidade;
+        else existing.saidas += mov.quantidade;
+      } else {
+        acc.push({
+          data,
+          entradas: mov.tipo === 'entrada' ? mov.quantidade : 0,
+          saidas: mov.tipo === 'saida' ? mov.quantidade : 0
+        });
+      }
+      return acc;
+    }, [])
+    .slice(-7);
+
+  const materiaisMaisUsados = materiais
+    .map(material => ({
+      ...material,
+      totalSaidas: historico
+        .filter(h => h.materialId === material.id && h.tipo === 'saida')
+        .reduce((acc, h) => acc + h.quantidade, 0)
+    }))
+    .sort((a, b) => b.totalSaidas - a.totalSaidas)
+    .slice(0, 5);
+
+  const theme = modoEscuro ? 'dark' : 'light';
+  const bgClass = modoEscuro ? 'bg-gray-900 text-white' : 'bg-white text-gray-900';
+  const cardClass = modoEscuro ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200';
+  const inputClass = modoEscuro ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300 text-gray-900';
+
+  return (
+    <div className={`max-w-7xl mx-auto p-6 min-h-screen transition-colors ${bgClass}`}>
+      {/* Cabeçalho com logo */}
+      <div className="mb-8 flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold mb-2">Controle de Estoque</h1>
+          <p className="text-gray-600">Materiais Escolares - Depósito</p>
+        </div>
+        <div className="flex items-center space-x-4">
+          <div className="text-xs text-gray-500">
+            <p>Atalhos: Ctrl+D (Dashboard) | Ctrl+E (Estoque) | Ctrl+M (Movimentação)</p>
+            <p>Ctrl+S (Exportar) | Ctrl+L (Modo Escuro)</p>
+          </div>
+          <button
+            onClick={() => setModoEscuro(!modoEscuro)}
+            className="p-2 rounded-lg bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 transition-colors"
+          >
+            {modoEscuro ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+          </button>
+          <img 
+            src="./src/assets/logo-sesi.png" 
+            alt="Escola SESI" 
+            className="h-16 w-auto"
+          />
+        </div>
+      </div>
+
+      {/* Navegação por abas */}
+      <div className="mb-6">
+        <div className={`flex space-x-1 p-1 rounded-lg ${modoEscuro ? 'bg-gray-800' : 'bg-gray-100'}`}>
+          {[
+            { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+            { id: 'estoque', label: 'Estoque', icon: Package },
+            { id: 'movimentacao', label: 'Movimentação', icon: TrendingUp },
+            { id: 'retiradas', label: 'Retiradas', icon: Users },
+            { id: 'historico', label: 'Histórico', icon: Calendar },
+            { id: 'relatorios', label: 'Relatórios', icon: FileText }
+          ].map(tab => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setAba(tab.id)}
+                className={`px-4 py-2 rounded-md font-medium transition-colors flex items-center ${
+                  aba === tab.id 
+                    ? `${modoEscuro ? 'bg-gray-700 text-blue-400' : 'bg-white text-blue-600'} shadow-sm` 
+                    : `${modoEscuro ? 'text-gray-300 hover:text-white' : 'text-gray-600 hover:text-gray-800'}`
+                }`}
+              >
+                <Icon className="w-4 h-4 mr-2" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Sistema de Alertas */}
+      {materiaisEsgotados.length > 0 && (
+        <div className="mb-4 p-4 bg-gradient-to-r from-red-100 to-red-50 border-l-4 border-red-600 rounded-lg shadow-sm">
+          <div className="flex items-center mb-3">
+            <AlertTriangle className="w-6 h-6 text-red-600 mr-2 animate-bounce" />
+            <h3 className="font-bold text-red-800 text-lg">🚨 CRÍTICO: {materiaisEsgotados.length} material(is) esgotado(s)!</h3>
+          </div>
+          <div className="space-y-2">
+            {materiaisEsgotados.map(material => (
+              <div key={material.id} className="bg-white p-3 rounded-md border border-red-300">
+                <span className="font-semibold text-red-800">{material.nome} ({material.codigo})</span>
+                <span className="ml-2 bg-red-600 text-white px-2 py-1 rounded-full text-sm font-bold">
+                  ESGOTADO
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {materiaisAcabando.length > 0 && (
+        <div className="mb-4 p-4 bg-gradient-to-r from-yellow-100 to-orange-50 border-l-4 border-yellow-500 rounded-lg shadow-sm">
+          <div className="flex items-center mb-3">
+            <AlertTriangle className="w-6 h-6 text-yellow-600 mr-2 animate-pulse" />
+            <h3 className="font-bold text-yellow-800 text-lg">⚡ URGENTE: {materiaisAcabando.length} material(is) acabando!</h3>
+          </div>
+          <div className="space-y-2">
+            {materiaisAcabando.map(material => (
+              <div key={material.id} className="bg-white p-3 rounded-md border border-yellow-300">
+                <div className="flex justify-between items-center">
+                  <span className="font-semibold text-yellow-800">{material.nome} ({material.codigo})</span>
+                  <span className="bg-yellow-500 text-white px-2 py-1 rounded-full text-sm font-bold">
+                    Apenas {material.quantidade} restantes!
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {materiaisEstoqueBaixo.length > 0 && (
+        <div className="mb-6 p-4 bg-gradient-to-r from-orange-50 to-red-50 border-l-4 border-orange-500 rounded-lg shadow-sm">
+          <div className="flex items-center mb-3">
+            <AlertTriangle className="w-6 h-6 text-orange-600 mr-2 animate-pulse" />
+            <h3 className="font-bold text-orange-800 text-lg">⚠️ ATENÇÃO: {materiaisEstoqueBaixo.length} item(ns) com estoque baixo!</h3>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {materiaisEstoqueBaixo.map(material => (
+              <div key={material.id} className="bg-white p-3 rounded-md border border-orange-200">
+                <div className="flex justify-between items-center">
+                  <span className="font-semibold text-gray-800">{material.nome} ({material.codigo})</span>
+                  <span className="bg-red-100 text-red-800 px-2 py-1 rounded-full text-sm font-medium">
+                    {material.quantidade} restantes
+                  </span>
+                </div>
+                <p className="text-sm text-gray-600 mt-1">
+                  Mínimo necessário: {material.estoqueMinimo} unidades
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* CONTEÚDO DAS ABAS - Aqui seria todo o resto do código JSX para cada aba */}
+      {/* Dashboard, Estoque, Movimentação, Retiradas, Histórico, Relatórios */}
+      {/* Modais de confirmação e edição */}
+      
+    </div>
+  );
+};
+
+export default ControleEstoque;
